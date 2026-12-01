@@ -82,8 +82,11 @@ namespace DSH_Modbus采集工具.Monitoring
         public byte[] Payload { get; }
 
         /// <summary>
-        /// HTTP 的说明行（如「请求：POST http://…」「响应：200 OK」）。
-        /// 二进制帧为 <c>null</c>；TEXT 显示时它单独占第一行。
+        /// 可选的说明行 / 占位文案，TEXT 显示时单独占第一行。
+        /// <para>
+        /// 唯一使用方是 HTTP 空响应体：body 为空时传「无正文」，让「有响应、无正文」也能显示
+        /// 一条接收气泡（空帧本会被 <see cref="TrafficTap.Frame"/> 丢弃）。其余抓包点不传。
+        /// </para>
         /// </summary>
         public string? Caption { get; }
     }

@@ -2345,15 +2345,46 @@
                        VerticalAlignment="Center"/>
         </DataTemplate>
 
-        <!-- 报文行：时间戳一行 + 报文一行。接收靠左、发送靠右（TextAlignment 由行数据给）。
-             ⚠️ 报文可能很长（最多 260 字节的 HEX），必须 TextWrapping="Wrap"。 -->
+        <!-- 报文行：时间戳一行 + 圆角气泡。发送=右侧蓝底白字、接收=左侧灰底；
+             靠边由 TrafficRow.Alignment 给，配色由 TrafficRow.IsSend 给。
+             ⚠️ 气泡 MaxWidth="560" + TextWrapping="Wrap" 应对长 HEX（最多 260 字节）。 -->
         <DataTemplate x:Key="TrafficRowItemTemplate">
-            <TextBlock Text="{Binding Text}"
-                       TextAlignment="{Binding TextAlignment}"
-                       TextWrapping="Wrap"
-                       FontSize="12"
-                       Foreground="{DynamicResource Brush.Text.Primary}"
-                       Margin="0,2"/>
+            <Grid Margin="0,3">
+                <StackPanel HorizontalAlignment="{Binding Alignment}">
+                    <TextBlock Text="{Binding TimeText}"
+                               FontSize="11"
+                               HorizontalAlignment="{Binding Alignment}"
+                               Foreground="{DynamicResource Brush.Text.Muted}"
+                               Margin="0,0,0,2"/>
+                    <Border CornerRadius="4" Padding="10,6" MaxWidth="560">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Control.Background}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSend}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Brush.Accent.Fill}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding BodyText}" TextWrapping="Wrap" FontSize="12">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSend}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.OnAccent}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Muted}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+                </StackPanel>
+            </Grid>
         </DataTemplate>
 
         <!-- 报文列表：无边框/透明底，去掉条目的选中底色与焦点框（只读展示）。
@@ -2780,13 +2811,31 @@
                                     </Border>
                                 </Grid>
 
-                                <!-- 分隔线：控件行与 IO 点位表格之间 -->
+                                <!-- 分隔线：控件行与 IO 点位表格之间
+
+                                     ⚠️ 垂直居中几何（改这里必读）：表头内容在「上分隔线 → 表头下边框」
+                                     这条空隙里居中时，偏移量恰好 = 本分隔线下边距 M 的一半
+                                     （内容中心比空隙中心低 M/2）。故凡是要「内容在两条线之间居中」
+                                     的分段，**M 必须归零**，并把省下的 8 DIP 并入表头高度，
+                                     否则下面的列表会整体上移 8 DIP。
+
+                                     已归零的三段与该段的表头高（原高 + 8）：
+                                     · 自由监控 38 → 46
+                                     · 通讯监控 46 → 54
+                                     · 系统变量 46 → 54
+                                     X/Y 输入输出监控不需要：它们是等宽列布局、没有独立表头行，不走这条。 -->
                                 <Border Grid.Row="1" Height="1" Background="{DynamicResource Brush.Divider}">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Margin" Value="0,0,0,8"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsChecked, ElementName=FreeViewSegment}" Value="True">
+                                                    <Setter Property="Margin" Value="0"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsChecked, ElementName=TrafficViewSegment}" Value="True">
+                                                    <Setter Property="Margin" Value="0"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsChecked, ElementName=SysVarViewSegment}" Value="True">
                                                     <Setter Property="Margin" Value="0"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
@@ -3012,7 +3061,7 @@
                                     </Grid.RowDefinitions>
 
                                     <Border Grid.Row="0"
-                                            Height="46"
+                                            Height="54"
                                             Margin="0,0,0,2"
                                             Background="Transparent"
                                             BorderBrush="{DynamicResource Brush.Divider}"
@@ -3055,7 +3104,7 @@
                                      第五分段：只监控**已经建立**的通讯连接。口径见 Brief P2.4：
                                      只抓下拉框选中那一个目标、只在本分段可见时抓、仅内存 1000 条、
                                      HTTP 只给 TEXT、空缓冲什么都不显示（不放占位文字）。
-                                     报文行「接收靠左 / 发送靠右」，由 TrafficRow.TextAlignment 给。 -->
+                                     报文行「发送=右侧蓝色气泡 / 接收=左侧灰色气泡」，由 TrafficRow.Alignment / IsSend 给。 -->
                                 <Grid x:Name="TrafficMonitorPanel" Visibility="Collapsed">
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>   <!-- 工具行（常驻） -->
@@ -3063,7 +3112,7 @@
                                     </Grid.RowDefinitions>
 
                                     <Border Grid.Row="0"
-                                            Height="46"
+                                            Height="54"
                                             Margin="0,0,0,2"
                                             Background="Transparent"
                                             BorderBrush="{DynamicResource Brush.Divider}"
@@ -3077,6 +3126,7 @@
                                                            Margin="0,0,8,0"/>
                                                 <ComboBox x:Name="TrafficTargetComboBox"
                                                           Width="180"
+                                                          Height="26"
                                                           Style="{StaticResource MonitorInlineComboBox}"
                                                           ItemContainerStyle="{StaticResource MonitorComboItem}"
                                                           ItemTemplate="{StaticResource TrafficTargetItemTemplate}"
@@ -3086,8 +3136,16 @@
                                             <StackPanel Orientation="Horizontal"
                                                         HorizontalAlignment="Right"
                                                         VerticalAlignment="Center">
-                                                <!-- HTTP 目标下整体隐藏（文本协议不做 HEX） -->
+                                                <!-- HTTP 目标下整体隐藏（文本协议不做 HEX）
+
+                                                     ⚠️ 本行三个控件高度统一为 26（= IoCardButton 的高度，2026-12-01 用户定案）：
+                                                     下拉框 22→26（局部覆盖 MonitorInlineComboBox 的行内 22，
+                                                     不动共享样式，否则自由监控表格行会跟着变高）；
+                                                     分段外框 Height=26 + Padding=2 → 内层可用 22，
+                                                     故两个 RadioButton 的纵向内边距从 5 收到 3（12,3 = 16 行高 + 6）。
+                                                     改任何一个都要三个一起看，否则又是三种高度。 -->
                                                 <Border x:Name="TrafficFormatPanel"
+                                                        Height="26"
                                                         Background="{DynamicResource Brush.Control.Background}"
                                                         CornerRadius="6" Padding="2" Margin="0,0,8,0">
                                                     <StackPanel Orientation="Horizontal">
@@ -3095,11 +3153,15 @@
                                                                      Content="HEX"
                                                                      GroupName="TrafficFormat"
                                                                      IsChecked="True"
+                                                                     Padding="12,3"
+                                                                     VerticalAlignment="Stretch"
                                                                      Style="{StaticResource IoSegmentRadioButton}"
                                                                      Checked="TrafficFormat_Checked"/>
                                                         <RadioButton x:Name="TrafficTextSegment"
                                                                      Content="TEXT"
                                                                      GroupName="TrafficFormat"
+                                                                     Padding="12,3"
+                                                                     VerticalAlignment="Stretch"
                                                                      Style="{StaticResource IoSegmentRadioButton}"
                                                                      Checked="TrafficFormat_Checked"/>
                                                     </StackPanel>

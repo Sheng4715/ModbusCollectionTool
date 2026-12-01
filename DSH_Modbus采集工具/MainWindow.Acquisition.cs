@@ -1032,7 +1032,9 @@ namespace DSH_Modbus采集工具
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
                 using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                // P2.4 通讯监控：HTTP 只有 TEXT，抓「请求：方法 + URL + 请求体 / 响应：状态码 + 响应体」。
+                // P2.4 通讯监控：HTTP 只有 TEXT，只显示请求体 / 响应体本身（JSON 会缩进换行）。
+                // ⚠️ 不再带「请求：POST url」「响应：200 OK」说明行（用户定案 2026-12-01）：
+                // 现场要看的是上报内容对不对，方法与状态码在运行日志与告警里已经有了。
                 // 只有选中 HTTP 目标时才抓；响应体也只在抓包时读（正常路径不看响应体）。
                 bool captureHttp = TrafficTap.Wants(TrafficKeys.Http);
                 if (captureHttp)
@@ -1040,8 +1042,7 @@ namespace DSH_Modbus采集工具
                     TrafficTap.Frame(
                         TrafficKeys.Http,
                         TrafficDirection.Send,
-                        Encoding.UTF8.GetBytes(json),
-                        $"请求：{method} {url}");
+                        Encoding.UTF8.GetBytes(json));
                 }
 
                 HttpResponseMessage response = string.Equals(method, "PUT", StringComparison.OrdinalIgnoreCase)
@@ -1053,11 +1054,15 @@ namespace DSH_Modbus采集工具
                     try
                     {
                         string responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+                        // 空响应体也显示一条占位帧（caption 非空 → 空帧不会被 TrafficTap 丢弃），
+                        // 否则「有发送、无接收」会让人误以为响应丢了，而运行日志里其实记着执行成功。
+                        string? caption = responseBody.Length == 0 ? "无正文" : null;
                         TrafficTap.Frame(
                             TrafficKeys.Http,
                             TrafficDirection.Receive,
                             Encoding.UTF8.GetBytes(responseBody),
-                            $"响应：{(int)response.StatusCode} {response.StatusCode}");
+                            caption);
                     }
                     catch
                     {

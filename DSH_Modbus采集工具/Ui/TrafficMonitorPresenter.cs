@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -22,18 +24,38 @@ namespace DSH_Modbus采集工具.Ui
     /// </summary>
     public sealed class TrafficRow
     {
-        public TrafficRow(TrafficFrame frame, string text, TextAlignment textAlignment)
+        public TrafficRow(
+            TrafficFrame frame,
+            string timeText,
+            string bodyText,
+            HorizontalAlignment alignment,
+            bool isSend,
+            bool isPlaceholder)
         {
             Frame = frame;
-            Text = text;
-            TextAlignment = textAlignment;
+            TimeText = timeText;
+            BodyText = bodyText;
+            Alignment = alignment;
+            IsSend = isSend;
+            IsPlaceholder = isPlaceholder;
         }
 
         public TrafficFrame Frame { get; }
 
-        public string Text { get; }
+        /// <summary>时间戳，形如 "[HH:mm:ss]"。</summary>
+        public string TimeText { get; }
 
-        public TextAlignment TextAlignment { get; }
+        /// <summary>报文正文（HEX 或 TEXT，含 HTTP 的说明行）。</summary>
+        public string BodyText { get; }
+
+        /// <summary>气泡靠左还是靠右：Send=Right，Receive=Left。</summary>
+        public HorizontalAlignment Alignment { get; }
+
+        /// <summary>是否发送帧（决定气泡用蓝色还是灰色）。</summary>
+        public bool IsSend { get; }
+
+        /// <summary>是否占位帧（HTTP 空响应体的「无正文」），文字用灰色而非正文色。</summary>
+        public bool IsPlaceholder { get; }
     }
 
     /// <summary>
@@ -51,6 +73,19 @@ namespace DSH_Modbus采集工具.Ui
     {
         /// <summary>UI 刷新节拍：1000 条缓冲 + 100ms 轮询下，200ms 既跟得上又不至于每帧刷一次。</summary>
         public const int RefreshIntervalMs = 200;
+
+        /// <summary>
+        /// JSON 报文换行显示用的序列化选项。
+        /// <para>
+        /// ⚠️ <c>UnsafeRelaxedJsonEscaping</c> 是必需的：默认编码器会把中文转成 <c>\uXXXX</c>，
+        /// 现场核对上报内容时全是转义序列，等于看不懂。这里是只读展示、不参与任何解析。
+        /// </para>
+        /// </summary>
+        private static readonly JsonSerializerOptions PrettyJsonOptions = new()
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
 
         private readonly TrafficBuffer _buffer = new();
         private readonly ObservableCollection<TrafficRow> _rows = new();
@@ -392,13 +427,16 @@ namespace DSH_Modbus采集工具.Ui
                 : FormatText(frame);
 
             string time = "[" + frame.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "]";
-            string text = time + "\n" + body;
 
-            TextAlignment align = frame.Direction == TrafficDirection.Send
-                ? TextAlignment.Right
-                : TextAlignment.Left;
+            bool isSend = frame.Direction == TrafficDirection.Send;
+            HorizontalAlignment align = isSend
+                ? HorizontalAlignment.Right
+                : HorizontalAlignment.Left;
 
-            return new TrafficRow(frame, text, align);
+            // 占位帧 = 有 caption、但正文是空的（HTTP 空响应体传「无正文」）
+            bool isPlaceholder = frame.Caption != null && frame.Payload.Length == 0;
+
+            return new TrafficRow(frame, time, body, align, isSend, isPlaceholder);
         }
 
         private static string FormatHex(byte[] payload)
@@ -427,10 +465,33 @@ namespace DSH_Modbus采集工具.Ui
             string body = Encoding.UTF8.GetString(frame.Payload);
             if (frame.Caption == null)
             {
-                return body;
+                return PrettyJson(body);
             }
 
-            return body.Length == 0 ? frame.Caption : frame.Caption + "\n" + body;
+            return body.Length == 0 ? frame.Caption : frame.Caption + "\n" + PrettyJson(body);
+        }
+
+        /// <summary>
+        /// JSON 报文按缩进换行显示（用户定案：像编辑器里那样一行一个字段，便于核对上报内容）。
+        /// 解不出 JSON 就原样返回 —— 扫码器等目标的 TEXT 是任意文本，不能因为「不是 JSON」丢内容。
+        /// </summary>
+        private static string PrettyJson(string text)
+        {
+            string trimmed = text.Trim();
+            if (trimmed.Length == 0 || (trimmed[0] != '{' && trimmed[0] != '['))
+            {
+                return text;
+            }
+
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(trimmed);
+                return JsonSerializer.Serialize(doc.RootElement, PrettyJsonOptions);
+            }
+            catch (JsonException)
+            {
+                return text;
+            }
         }
 
         private void OnListScrollChanged(object sender, ScrollChangedEventArgs e)
